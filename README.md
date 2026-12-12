@@ -139,21 +139,36 @@ ssh root@<tv-ip> "luna-send-pub -i -f   luna://com.webos.appInstallService/dev/i
 | Player | Space toggles play/pause, Esc/Back exits to the guide |
 | Settings | Arrows move between rows, Enter edits, Esc leaves editing, Back/Cancel leaves |
 
-## Launching in the webOS TV Simulator
+## Launching from your development machine
 
-No IPK needed — the Simulator runs the app folder directly. Install the
-webOS TV Simulator (via webOS Studio / VS Code or a standalone download from
-LG), then from the repo root:
+### Device (recommended — works with the native ares-cli binaries)
+
+If your ares binaries support device launch (`ares-launch --help` → `[OPTIONS] [APP_ID]`),
+launch the installed app on the TV directly:
 
 ```bash
-ares-launch -s 24 .
+ares-launch --device <your-tv-name> com.local.webos-iptv-player
+ares-launch --device <your-tv-name> --close com.local.webos-iptv-player
 ```
 
-`-s <version>` selects the Simulator to launch (22/23/24/25/26). See LG's Simulator
-installation page for the exact version supported per release.
+Register the TV first with `ares-setup-device --add` if `<device>` is unknown.
 
-Use the simulator as the fast UI/navigation loop. It is not playback-accurate:
-video/audio specs differ from a real TV, and TS playback still needs the TV.
+### Simulator (requires the official @webos-tools/cli, not the native binaries)
+
+The simulator is launched by the official webOS CLI, which owns the `-s` flag:
+
+```bash
+npm install -g @webos-tools/cli   # official CLI (Node >= 20)
+ares-launch -s <version> .        # <version> is the webOS TV simulator version
+```
+
+Notes:
+- LG's current CLI simulators target webOS TV 22+; a webOS 6.0-era TV (e.g. the
+  LG C1, 2021) has no off-the-shelf Simulator — use the device path above, or the
+  (deprecated) VirtualBox Emulator 6.0 if you really need one.
+- `ares-launch -s` runs the app folder directly: fast UI/navigation iteration, no
+  packaging/installation. Verify TS playback on the real TV — simulator
+  video/audio behavior is explicitly not equivalent.
 
 ## Requirements on the Dispatcharr server
 
