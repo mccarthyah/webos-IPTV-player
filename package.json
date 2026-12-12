@@ -1,0 +1,18 @@
+{
+  "devDependencies": {
+    "jsdom": "^31.2.0"
+  },
+  "name": "webos-iptv-player",
+  "version": "1.0.0",
+  "description": "WebOS TV IPTV player that pulls channels and EPG data from a local Dispatcharr server.",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "test": "node scripts/test.js && node scripts/integration-test.js && node scripts/ui-smoke-test.js",
+    "test:unit": "node scripts/test.js",
+    "test:integration": "node scripts/integration-test.js",
+    "test:ui": "node scripts/ui-smoke-test.js",
+    "build": "node scripts/build.js",
+    "validate": "node scripts/build.js --check"
+  }
+}

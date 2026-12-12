@@ -1,0 +1,15 @@
+{
+  "id": "com.local.webos-iptv-player",
+  "version": "1.0.0",
+  "vendor": "webos-iptv-player",
+  "type": "web",
+  "main": "index.html",
+  "title": "IPTV Player",
+  "icon": "assets/icon-80.png",
+  "largeIcon": "assets/icon-130.png",
+  "appDescription": "IPTV player that pulls channels and EPG data from a local Dispatcharr server.",
+  "requiredMemory": 100,
+  "supportPortraitMode": false,
+  "supportTouchMode": "virtual",
+  "requiredACG": []
+}
