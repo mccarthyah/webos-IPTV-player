@@ -139,6 +139,22 @@ ssh root@<tv-ip> "luna-send-pub -i -f   luna://com.webos.appInstallService/dev/i
 | Player | Space toggles play/pause, Esc/Back exits to the guide |
 | Settings | Arrows move between rows, Enter edits, Esc leaves editing, Back/Cancel leaves |
 
+## Launching in the webOS TV Simulator
+
+No IPK needed — the Simulator runs the app folder directly. Install the
+webOS TV Simulator (via webOS Studio / VS Code or a standalone download from
+LG), then from the repo root:
+
+```bash
+ares-launch -s 24 .
+```
+
+`-s <version>` selects the Simulator to launch (22/23/24/25/26). See LG's Simulator
+installation page for the exact version supported per release.
+
+Use the simulator as the fast UI/navigation loop. It is not playback-accurate:
+video/audio specs differ from a real TV, and TS playback still needs the TV.
+
 ## Requirements on the Dispatcharr server
 
 - A running Dispatcharr instance with channels, streams, and EPG configured
