@@ -57,9 +57,12 @@ npm run build        # validate appinfo.json + package into dist/
 ```
 
 The build script validates the manifest (id is reverse-DNS, required fields present,
-main/icon files exist, no ACG requested) and produces a zip of the app files — the same
-layout that LG's `ares-package` creates. The output lands in `dist/`, e.g.
-`dist/com-local-webos-iptv-player-1.0.0.ipk`.
+main/icon files exist, no ACG requested) and produces an **ar-archive** IPK —
+`debian-binary` + `control.tar.gz` + `data.tar.gz` — the same layout LG's `ares-package`
+creates and the format the webOS 5.x installer requires. It packs app files at
+`/usr/palm/applications/<app-id>/...` with real timestamps (epoch-zero mtimes make the
+on-device pkgverifier reject the package with "-5: ipk verified failed"). The output lands
+in `dist/`, e.g. `dist/com.local.webos-iptv-player_1.0.0_all.ipk`.
 
 Prefer LG's official toolchain when it's available:
 
@@ -73,7 +76,7 @@ npx ares-package .                 # produces the .ipk in the current directory
 1. Install the `.ipk` with LG's ares CLI:
 
    ```bash
-   ares-install --device "<your-tv-name>" dist/com-local-webos-iptv-player-1.0.0.ipk
+   ares-install --device "<your-tv-name>" dist/com.local.webos-iptv-player_1.0.0_all.ipk
    ```
 
    (or with the webOS SDK installer: `ares-install <tv> <app> --device <tv>`)

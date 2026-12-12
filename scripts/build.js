@@ -2,9 +2,9 @@
 /*
  * build.js — validate the app and package it as a webOS .ipk.
  *
- * The packaged archive is a ZIP of the app files at the archive root
- * (appinfo.json, index.html, css/, js/, assets/) — the same layout that
- * LG's ares CLI produces with `ares-package`.
+ * The packaged .ipk is an ar archive (debian-binary + control.tar.gz +
+ * data.tar.gz) — the same layout that LG's ares CLI produces with
+ * `ares-package`, and the format the webOS 5.x installer requires.
  *
  * Usage:
  *   node scripts/build.js            # validate + build dist/com.local.webos-iptv-player-<version>.ipk
@@ -101,62 +101,29 @@ function validateAppFiles() {
 /* ---------------- packaging ---------------- */
 
 function build(info) {
-  var id = info.id;
+  var appId = info.id;
   var version = info.version;
-  var outName = id.replace(/\./g, '-') + '-' + version + '.ipk';
-  var outPath = path.join(DIST, outName);
+  var outPath = path.join(DIST, appId + '_' + version + '_all.ipk');
 
   if (!fs.existsSync(DIST)) fs.mkdirSync(DIST, { recursive: true });
   if (fs.existsSync(outPath)) fs.unlinkSync(outPath);
 
-  // stage a clean copy of only the app files
-  var staging = fs.mkdtempSync(path.join(DIST, '.staging-'));
-  try {
-    copyTree(path.join(ROOT, 'appinfo.json'), path.join(staging, 'appinfo.json'));
-    copyTree(path.join(ROOT, 'index.html'), path.join(staging, 'index.html'));
-    for (var i = 0; i < APP_FILES.length; i++) {
-      var rel = APP_FILES[i];
-      var src = path.join(ROOT, rel);
-      var dst = path.join(staging, rel);
-      if (fs.statSync(src).isDirectory()) copyTree(src, dst);
-      // individual files (appinfo.json, index.html) are handled above
-    }
+  // Pack in ar-archive format (debian-binary + control.tar.gz + data.tar.gz)
+  // via the python3 packager — the format LG's on-device installer requires.
+  var helper = path.join(__dirname, 'make_ipk.py');
+  cp.execFileSync('python3', [helper, ROOT, DIST], { stdio: ['ignore', 'ignore', 'inherit'] });
 
-    // zip the staging contents to the .ipk (app files at the archive root)
-    var hasZip = hasCommand('zip');
-    if (hasZip) {
-      cp.execFileSync('zip', ['-r', '-q', outPath, '.'], { cwd: staging, stdio: ['ignore', 'ignore', 'inherit'] });
-    } else {
-      var py = path.join(__dirname, '.zip_helper.py');
-      cp.execFileSync('python3', [py, staging, outPath], { stdio: ['ignore', 'ignore', 'inherit'] });
-    }
-
-    var kb = Math.round(fs.statSync(outPath).size / 1024);
-    ok('built ' + path.relative(ROOT, outPath) + ' (' + kb + ' KB)');
-    console.log('\nInstall on a webOS TV:\n');
-    console.log('  ares-install --device <tv> ' + path.relative(ROOT, outPath));
-    console.log('  (or sideload: https://github.com/lge-introduction/ares-cli#installing)');
-  } finally {
-    fs.rmSync(staging, { recursive: true, force: true });
+  if (!fs.existsSync(outPath)) {
+    console.error('✗ packager did not produce ' + outPath);
+    process.exit(1);
   }
-}
 
-function hasCommand(cmd) {
-  try { cp.execFileSync('which', [cmd], { stdio: ['ignore', 'ignore', 'ignore'] }); return true; }
-  catch (e) { return false; }
-}
-
-function copyTree(src, dst) {
-  var st = fs.statSync(src);
-  if (st.isDirectory()) {
-    if (!fs.existsSync(dst)) fs.mkdirSync(dst, { recursive: true });
-    var entries = fs.readdirSync(src);
-    for (var i = 0; i < entries.length; i++) {
-      copyTree(path.join(src, entries[i]), path.join(dst, entries[i]));
-    }
-  } else {
-    fs.copyFileSync(src, dst);
-  }
+  var kb = Math.round(fs.statSync(outPath).size / 1024);
+  ok('built ' + path.relative(ROOT, outPath) + ' (' + kb + ' KB)');
+  console.log('\nInstall on a webOS TV:\n');
+  console.log('  ares-install --device <tv> ' + path.relative(ROOT, outPath));
+  console.log('  (or SCP to the TV and run the luna-send-pub install command from the README)');
+  console.log('\nNote: webOS 5.x rejects ZIP-format IPKs; the installer wants the ar format above.');
 }
 
 /* ---------------- main ---------------- */
