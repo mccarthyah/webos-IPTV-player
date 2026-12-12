@@ -153,6 +153,22 @@
     setScreen('channels');
   }
 
+  /**
+   * Silent refresh in place (no history reset, no full reload).
+   * Calls the current screen's refresh() after data lands; toasts on failure.
+   */
+  app.refreshData = function () {
+    setNow();
+    var screen = app._currentScreen;
+    loadData(true).then(function () {
+      if (screen && screen === app._currentScreen && typeof screen.refresh === 'function') {
+        try { screen.refresh(app); } catch (e) { /* ignore */ }
+      }
+    }).catch(function (e) {
+      app.toast('Refresh failed: ' + (e && e.message ? e.message : String(e)), 'error');
+    });
+  };
+
   app.reloadAndRender = function () {
     app.history = [];
     Screens.renderLoading(app, 'Connecting to Dispatcharr…');

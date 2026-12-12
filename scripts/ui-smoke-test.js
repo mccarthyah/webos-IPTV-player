@@ -108,8 +108,20 @@ async function bootApp(dbUrl) {
     runScripts: 'outside-only'
   });
   var window = dom.window;
-  window.HTMLMediaElement.prototype.play = function () { return Promise.resolve(); };
-  window.HTMLMediaElement.prototype.pause = function () {};
+  Object.defineProperty(window.HTMLMediaElement.prototype, 'paused', {
+    configurable: true,
+    get: function () { return this.__paused !== false; }
+  });
+  window.HTMLMediaElement.prototype.play = function () {
+    this.__paused = false;
+    this.dispatchEvent(new window.Event('play'));
+    this.dispatchEvent(new window.Event('playing'));
+    return window.Promise.resolve();
+  };
+  window.HTMLMediaElement.prototype.pause = function () {
+    this.__paused = true;
+    this.dispatchEvent(new window.Event('pause'));
+  };
   window.HTMLMediaElement.prototype.load = function () {};
 
   // fetch against the mock
@@ -240,6 +252,17 @@ async function runHappyPath(base) {
   var src = video.getAttribute('src');
   assert.ok(src && src.indexOf('/proxy/ts/stream/') >= 0, 'video src points at the stream proxy, got: ' + src);
   console.log('  ok   player screen streams ' + src);
+
+  // 5b. pause toggle: Space flips the paused state and the button aria-label
+  var ppBtn = document.querySelector('#screen .player-pp-btn');
+  assert.ok(ppBtn, 'play/pause button exists');
+  document.dispatchEvent(new window.KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }));
+  await sleep(50);
+  assert.strictEqual(ppBtn.getAttribute('aria-label'), 'Play', 'Space pauses the video (aria-label=' + ppBtn.getAttribute('aria-label') + ')');
+  document.dispatchEvent(new window.KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }));
+  await sleep(50);
+  assert.strictEqual(ppBtn.getAttribute('aria-label'), 'Pause', 'Space resumes playback');
+  console.log('  ok   player play/pause toggle');
 
   // 6. Back from player -> guide (the screen the player was launched from)
   document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));

@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main, arena/*]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Unit tests
+        run: npm run test:unit
+
+      - name: API client integration tests
+        run: npm run test:integration
+
+      - name: UI smoke tests
+        run: npm run test:ui
+
+      - name: Build IPK
+        run: npm run build
+
+      - name: Validate IPK artifact
+        run: |
+          python3 - <<'PY'
+          import os, tarfile, io
+          out = [f for f in os.listdir('dist') if f.endswith('.ipk')]
+          assert out, 'no ipk produced'
+          raw = open('dist/' + out[0], 'rb').read()
+          assert raw[:8] == b'!<arch>\n', 'not an ar archive'
+          offset = 8
+          names = []
+          while offset < len(raw):
+              header = raw[offset:offset + 60]
+              name = header[0:16].decode('ascii').strip()
+              size = int(header[48:58].decode('ascii').strip())
+              content = raw[offset + 60:offset + 60 + size]
+              names.append(name)
+              if name == 'control.tar.gz':
+                  with tarfile.open(fileobj=io.BytesIO(content), mode='r:gz') as t:
+                      control = t.extractfile('control').read().decode('utf-8')
+                      assert 'Package: com.local.webos-iptv-player' in control, control
+                      assert 'Architecture: all' in control, control
+              if name == 'data.tar.gz':
+                  with tarfile.open(fileobj=io.BytesIO(content), mode='r:gz') as t:
+                      mtimes = [m.mtime for m in t if m.isfile()]
+                      assert mtimes, 'data archive has no files'
+                      assert all(mt > 0 for mt in mtimes), 'epoch-zero timestamp found'
+              offset = offset + 60 + size
+              if offset % 2 == 1:
+                  offset += 1
+          assert names == ['debian-binary', 'control.tar.gz', 'data.tar.gz'], names
+          print('IPK OK:', out[0], '-', len(raw), 'bytes')
+          PY

@@ -367,3 +367,28 @@ input, select { font: inherit; color: inherit; }
 .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 .toast.error { color: #fca5a5; border-color: rgba(239,68,68,0.4); }
 .toast.success { color: var(--ok); border-color: rgba(52,211,153,0.4); }
+
+.epg-banner {
+  display: flex; align-items: center; gap: 12px;
+  background: rgba(251,191,36,0.12); border: 1px solid rgba(251,191,36,0.35);
+  color: #fbbf24; font-size: 19px; font-weight: 600;
+  padding: 12px 20px; border-radius: 12px; margin: 0 20px 4px 20px;
+}
+.epg-banner svg { width: 22px; height: 22px; flex-shrink: 0; }
+
+.player-pp-btn {
+  display: flex; align-items: center; justify-content: center;
+  width: 60px; height: 60px; border-radius: 50%; flex-shrink: 0;
+  border: 1px solid rgba(255,255,255,0.22);
+  background: rgba(0,0,0,0.42); cursor: pointer; color: var(--text);
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+.player-pp-btn svg { width: 26px; height: 26px; }
+.player-pp-btn:hover { background: rgba(0,0,0,0.62); transform: scale(1.05); }
+.player-pp-btn.is-paused { background: var(--accent, #3b82f6); border-color: transparent; color: #0b1020; }
+.player-pp-btn.is-paused svg { color: #0b1020; }
+
+.player-chan-info { flex: 1 1 auto; display: flex; align-items: center; gap: 16px; min-width: 0; }
+.player-chan-info .player-pp-btn { margin-left: auto; }
+.player-chan-info .player-chan-name { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.player-chan-info .player-chan-sub { flex: 0 1 auto; }

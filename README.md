@@ -4,10 +4,15 @@ A webOS (LG webOS TV) IPTV player that connects to your local **Dispatcharr** se
 lists your channels, streams them, and pulls the EPG (guide / now-playing) data
 Dispatcharr already has.
 
-- **Channel browser** — grid of channels with logos, numbers, and groups
-- **Full EPG guide** — timeline with now/next program rows per channel
-- **Playback** — `<video>` over the Dispatcharr proxy stream (MPEG-TS)
-- **Settings screen** — runtime base URL + credentials, stored locally, never in source
+- **Channel browser** — grid of channels with logos, numbers, groups, and live now-playing info
+- **Full EPG guide** — timeline with now/next program rows, hour ticks, and a now-line per channel
+- **Playback** — `<video>` over the Dispatcharr proxy stream (MPEG-TS) with on-screen
+  play/pause controls (Space on the remote or the button), plus a live now/up-next bar
+- **Manual refresh** — header button (or `R`) refreshes channels + EPG in place, no navigation
+- **EPG failure banner** — if EPG data fails to load, a visible banner appears on the
+  channels/guide screens (streams and channel data keep working)
+- **Settings screen** — runtime base URL + credentials + EPG source, stored locally;
+  Test connection checks JWT (API mode) or the XMLTV profile (XMLTV mode)
 - **EPG source** — `/api/epg/grid/` (authenticated, default) or the XMLTV profile fallback
   (`/output/epg/<profile>`, no auth), selectable in settings
 
@@ -38,7 +43,11 @@ npm test             # unit + API-client integration + headless UI smoke test
 npm run test:unit    # app logic: util/epg/settings
 npm run test:integration  # API client against a mock Dispatcharr server
 npm run test:ui      # boots the real app in jsdom and walks settings → channels → guide → player
+npm run build        # validate the manifest + package the .ipk
 ```
+
+CI (`.github/workflows/ci.yml`) runs the full suite plus a build + IPK verification
+on every push and PR.
 
 To try the app in a browser (development only — the app targets webOS, so keyboard
 navigation is easiest on a webOS TV):
@@ -93,6 +102,14 @@ npx ares-package .                 # produces the .ipk in the current directory
 
 4. Save. The channel grid loads; press **Guide** for the EPG timeline, or open any channel
    to play it.
+
+## Keyboard / remote controls
+
+| Context | Keys |
+| --- | --- |
+| Channels / guide | Arrows move focus, Enter opens the channel or program, `R` refreshes, Esc/Back to previous/back |
+| Player | Space toggles play/pause, Esc/Back exits to the guide |
+| Settings | Arrows move between rows, Enter edits, Esc leaves editing, Back/Cancel leaves |
 
 ## Requirements on the Dispatcharr server
 

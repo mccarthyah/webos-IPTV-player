@@ -40,7 +40,9 @@
       refresh: '<path d="M20 11a8 8 0 1 0-2.34 6.34M20 5v6h-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>',
       now: '<path d="M12 4v8l5 3" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/>',
       check: '<path d="M4 12.5l5 5L20 6.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>',
-      alert: '<path d="M12 3L2.5 20h19L12 3z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 9v4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="16.6" r="1.4" fill="currentColor"/>'
+      alert: '<path d="M12 3L2.5 20h19L12 3z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 9v4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="16.6" r="1.4" fill="currentColor"/>',
+      pause: '<rect x="6" y="4" width="4" height="16" rx="1.2" fill="currentColor"/><rect x="14" y="4" width="4" height="16" rx="1.2" fill="currentColor"/>',
+      stop: '<rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/>'
     };
     var body = paths[name] || '';
     return '<svg viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true">' + body + '</svg>';
@@ -111,6 +113,17 @@
     header.appendChild(clock);
 
     return { header: header, clock: clock };
+  }
+
+  /* ---------------- EPG error banner ---------------- */
+
+  function epgErrorBanner(app) {
+    var err = app.state.epgError;
+    if (!err) return null;
+    var banner = el('div', 'epg-banner');
+    banner.setAttribute('role', 'status');
+    banner.innerHTML = svgIcon('alert') + '<span>EPG data unavailable — ' + escapeHtml(err) + '. Streams and channel data still work.</span>';
+    return banner;
   }
 
   /* ---------------- loading / error ---------------- */
@@ -206,6 +219,7 @@
     var header = renderHeader(app, {
       subtitle: channelSummary(app),
       rightButtons: [
+        { id: 'refresh', label: 'Refresh', icon: 'refresh', onClick: function () { app.refreshData(); } },
         { id: 'guide', label: 'Guide', icon: 'guide', onClick: function () { app.setScreen('guide'); } },
         { id: 'settings', label: 'Settings', icon: 'settings', onClick: function () { app.setScreen('settings'); } }
       ]
@@ -213,6 +227,9 @@
     container.appendChild(header.header);
 
     this._actions = qsa(header.header, 'button');
+
+    var banner = epgErrorBanner(app);
+    if (banner) container.appendChild(banner);
 
     if (!app.state.channels.length) {
       var empty = el('div', 'empty-box');
@@ -284,6 +301,8 @@
     var actions = this._actions || [];
     var gridCount = cards.length;
     var cols = this.gridCols || 6;
+
+    if (key === 'r' || key === 'R') { app.refreshData(); return true; }
 
     if (key === 'ArrowLeft' || key === 'ArrowRight') {
       if (this.region === 'actions') {
@@ -419,12 +438,16 @@
     var header = renderHeader(app, {
       subtitle: 'TV Guide',
       rightButtons: [
+        { id: 'refresh', label: 'Refresh', icon: 'refresh', onClick: function () { app.refreshData(); } },
         { id: 'channels', label: 'Channels', icon: 'guide', onClick: function () { app.setScreen('channels'); } },
         { id: 'settings', label: 'Settings', icon: 'settings', onClick: function () { app.setScreen('settings'); } }
       ]
     });
     container.appendChild(header.header);
     this._actions = qsa(header.header, 'button');
+
+    var banner = epgErrorBanner(app);
+    if (banner) container.appendChild(banner);
 
     var channels = app.state.channels;
     var range = this.windowRange();
@@ -569,6 +592,7 @@
 
   GuideScreen.prototype.onKey = function (key, app, ev) {
     var channels = app.state.channels;
+    if (key === 'r' || key === 'R') { app.refreshData(); return true; }
     if (!channels.length) return false;
 
     if (this.region === 'actions') {
@@ -722,15 +746,24 @@
     if (num != null) topBar.appendChild(el('div', 'player-chan-num', fmtNumber(num)));
     topBar.appendChild(channelLogoNode(app, this.channel, 'player-chan-logo'));
 
-    var chanInfo = el('div');
+    var chanInfo = el('div', 'player-chan-info');
     chanInfo.appendChild(el('div', 'player-chan-name', Util.channelDisplayName(this.channel)));
     var subParts = [];
     var gName = channelGroupName(app, this.channel);
     if (gName) subParts.push(gName);
     subParts.push(Util.channelIsRadio(this.channel) ? 'Radio' : 'Live TV');
     chanInfo.appendChild(el('div', 'player-chan-sub', subParts.join(' · ')));
+
+    // right-aligned play/pause toggle
+    var ppBtn = el('button', 'player-pp-btn');
+    ppBtn.setAttribute('aria-label', 'Play or pause');
+    ppBtn.innerHTML = svgIcon('pause');
+    ppBtn.addEventListener('click', function () { self.togglePlayPause(); });
+    chanInfo.appendChild(ppBtn);
     topBar.appendChild(chanInfo);
     container.appendChild(topBar);
+
+    this._ppBtn = ppBtn;
 
     var bottomBar = el('div', 'player-bar bottom');
     bottomBar.id = 'player-bottom';
@@ -763,7 +796,11 @@
       loading.classList.add('hidden');
       errBox.classList.add('hidden');
       self._clearErrorHandler();
+      self._setPausedButton(false);
       self._rearmBars();
+    });
+    video.addEventListener('pause', function () {
+      self._setPausedButton(true);
     });
     video.addEventListener('error', function () {
       loading.classList.add('hidden');
@@ -803,15 +840,36 @@
     var state = { i: 0 };
     function apply() { buttons.forEach(function (b, i) { b.classList.toggle('focused', i === state.i); }); }
     apply();
-    this._errorKeyHandler = function (key) {
+    // Install the handler on the app (the global key router consults this),
+    // NOT on the screen — a screen-local handler would be dead code.
+    this.app._errorKeyHandler = function (key) {
       if (key === 'ArrowLeft' || key === 'ArrowUp') { state.i = (state.i - 1 + buttons.length) % buttons.length; apply(); return true; }
       if (key === 'ArrowRight' || key === 'ArrowDown') { state.i = (state.i + 1) % buttons.length; apply(); return true; }
       if (key === 'Enter' || key === ' ') { if (buttons[state.i]) buttons[state.i].click(); return true; }
+      if (key === 'Escape' || key === 'Backspace') { self.app.back(); return true; }
       return false;
     };
   };
 
-  PlayerScreen.prototype._clearErrorHandler = function () { this._errorKeyHandler = null; };
+  PlayerScreen.prototype._clearErrorHandler = function () { this.app._errorKeyHandler = null; };
+
+  PlayerScreen.prototype._setPausedButton = function (paused) {
+    var btn = this._ppBtn;
+    if (!btn) return;
+    btn.innerHTML = svgIcon(paused ? 'play' : 'pause');
+    btn.classList.toggle('is-paused', paused);
+    btn.setAttribute('aria-label', paused ? 'Play' : 'Pause');
+  };
+
+  PlayerScreen.prototype.togglePlayPause = function () {
+    var video = this._video;
+    if (!video) return;
+    if (video.paused || video.ended) {
+      try { video.play().catch(function () {}); } catch (e) { }
+    } else {
+      try { video.pause(); } catch (e) { }
+    }
+  };
 
   PlayerScreen.prototype._startPlayback = function () {
     var url = this._streamUrl();
@@ -900,6 +958,11 @@
     clearTimeout(this._barsTimeout);
     this._setBarsVisible(true);
     this._startHideTimer();
+    if (key === ' ') {
+      // the error overlay (if shown) handles its own keys first
+      if (this.app._errorKeyHandler) return true;
+      this.togglePlayPause();
+    }
     return true;
   };
 
@@ -1145,17 +1208,37 @@
     this._updateStatus();
     var draft = this._draftSettings();
     var client = new DispatcharrClient(draft, app.settingsModule);
-    client.ensureToken().then(function () {
-      return client.listChannels();
-    }).then(function (channels) {
-      self.state.statusKind = 'ok';
-      self.state.status = 'Connected — ' + channels.length + ' channels.';
-      self._updateStatus();
-    }).catch(function (err) {
-      self.state.statusKind = 'err';
-      self.state.status = 'Test failed: ' + (err && err.message ? err.message : String(err));
-      self._updateStatus();
-    });
+    var test;
+    if (draft.epgSource === 'xmltv') {
+      // XMLTV fallback needs no JWT — fetch the profile (and report channel count from it)
+      test = function () {
+        var profile = (draft.epgProfile || '').trim();
+        if (!profile) return Promise.reject(new Error('Enter the XMLTV profile name first.'));
+        return client.fetchXmlTv(profile, draft.gridDays).then(function (xml) {
+          var count = (String(xml).match(/<programme /g) || []).length;
+          return { mode: 'XMLTV profile "' + profile + '"', count: count, parsed: true };
+        });
+      };
+    } else {
+      test = function () {
+        return client.ensureToken().then(function () { return client.listChannels(); }).then(function (channels) {
+          return { mode: 'API', count: channels.length, parsed: false };
+        });
+      };
+    }
+    Promise.resolve()
+      .then(test)
+      .then(function (result) {
+        self.state.statusKind = 'ok';
+        var detail = result.mode === 'API' ? (result.count + ' channels') : ('EPG loaded (' + result.count + ' programmes)');
+        self.state.status = 'Connected — ' + result.mode + ', ' + detail + '.';
+        self._updateStatus();
+      })
+      .catch(function (err) {
+        self.state.statusKind = 'err';
+        self.state.status = 'Test failed: ' + (err && err.message ? err.message : String(err));
+        self._updateStatus();
+      });
   };
 
   SettingsScreen.prototype._saveAndClose = function (app) {
