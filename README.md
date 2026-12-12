@@ -82,13 +82,41 @@ npx ares-package .                 # produces the .ipk in the current directory
 
 ## Installing on a webOS TV
 
-1. Install the `.ipk` with LG's ares CLI:
+### Option A — generic installer script (SSH)
 
-   ```bash
-   ares-install --device "<your-tv-name>" dist/com.local.webos-iptv-player_1.1.0_all.ipk
-   ```
+`scripts/install-tv.sh` works on **any** IPK: it reads the package id from the IPK's
+control file, uploads it with scp, and runs the dev install service — no hardcoded id
+or path needed.
 
-   (or with the webOS SDK installer: `ares-install <tv> <app> --device <tv>`)
+```bash
+scripts/install-tv.sh <ipk> <tv-ip> [tv-user]
+```
+
+```bash
+# this project's app:
+scripts/install-tv.sh dist/com.local.webos-iptv-player_1.1.0_all.ipk 192.168.1.42
+
+# any other IPK downloaded from a repo / release page:
+scripts/install-tv.sh ~/Downloads/some-app_1.2.0_all.ipk 192.168.1.42
+```
+
+Notes:
+- The TV needs SSH access (root on a rooted TV, or `prisoner` on a Developer Mode TV on port 9922) and the `luna-send-pub` install service.
+- scp is the transport — the TV exposes SSH, not an FTP server. "Just ftp the IPK" isn't a flow the TV supports; the scp step inside the script replaces that.
+- Gotchas: the file is placed at `/home/root/<name>.ipk` on the TV; make sure the TV's system clock is sane (Settings → General → System → Time & Timer) before installing, or the verifier may reject it with `-5: ipk verified failed`.
+
+### Option B — ares CLI (Developer Mode TVs)
+
+```bash
+ares-install --device "<your-tv-name>" dist/com.local.webos-iptv-player_1.1.0_all.ipk
+```
+
+### Manual command (what the script runs)
+
+```bash
+scp -O dist/com.local.webos-iptv-player_1.1.0_all.ipk root@<tv-ip>:/home/root/app.ipk
+ssh root@<tv-ip> "luna-send-pub -i -f   luna://com.webos.appInstallService/dev/install   '{\"id\":\"com.local.webos-iptv-player\",\"ipkUrl\":\"/home/root/app.ipk\",\"subscribe\":true}'"
+```
 
 2. On the TV: launch **IPTV Player** from the home screen.
 
