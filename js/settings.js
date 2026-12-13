@@ -13,10 +13,13 @@
   var TOKEN_KEY = 'webos-iptv.token.v1';
 
   var DEFAULTS = {
+    playlistSource: 'api',  // 'api' | 'xtreme' | 'm3u'
     serverUrl: '',
     username: '',
     password: '',
-    epgSource: 'api',       // 'api' | 'xmltv'
+    playlistUrl: '',        // m3u mode — explicit playlist URL (derived from serverUrl if empty)
+    epgUrl: '',             // m3u mode — optional explicit XMLTV URL (derived otherwise)
+    epgSource: 'api',       // 'api' | 'xmltv' (only used by the Dispatcharr API source)
     epgProfile: '',         // Dispatcharr channel-profile name, for the XMLTV fallback
     gridPrevHours: 1,       // how far back the guide looks
     gridDays: 1,            // days forward
@@ -51,9 +54,12 @@
     var out = defaults();
     if (!raw || typeof raw !== 'object') return out;
     var src = raw;
+    out.playlistSource = ['api', 'xtreme', 'm3u'].indexOf(src.playlistSource) >= 0 ? src.playlistSource : 'api';
     out.serverUrl = String(src.serverUrl || '').trim().replace(/\s+/g, '').replace(/\/+$/, '');
     out.username = String(src.username || '').trim();
     out.password = String(src.password || '');
+    out.playlistUrl = String(src.playlistUrl || '').trim().replace(/\s+/g, '');
+    out.epgUrl = String(src.epgUrl || '').trim().replace(/\s+/g, '');
     out.epgSource = (src.epgSource === 'xmltv') ? 'xmltv' : 'api';
     out.epgProfile = String(src.epgProfile || '').trim();
     var prev = Number(src.gridPrevHours);
@@ -66,7 +72,42 @@
   }
 
   function isConfigured(s) {
-    return !!(s && s.serverUrl && /^https?:\/\//.test(s.serverUrl) && s.username);
+    if (!s) return false;
+    var source = s.playlistSource || 'api';
+    if (source === 'xtreme') {
+      return !!(s.serverUrl && /^https?:\/\//.test(s.serverUrl) && s.username && s.password);
+    }
+    if (source === 'm3u') {
+      return !!(playlistUrl(s) || serverOrigin(s));
+    }
+    return !!(s.serverUrl && /^https?:\/\//.test(s.serverUrl) && s.username);
+  }
+
+  /** m3u mode: explicit playlist URL, else <serverUrl>/output/m3u. */
+  function playlistUrl(s) {
+    var explicit = String((s && s.playlistUrl) || '').trim();
+    if (explicit) return explicit;
+    var base = String((s && s.serverUrl) || '').trim().replace(/\/+$/, '');
+    if (!base) return '';
+    return base + '/output/m3u';
+  }
+
+  function origin(url) {
+    var m = String(url || '').match(/^(https?:\/\/[^\/]+)/i);
+    return m ? m[1] : '';
+  }
+
+  function serverOrigin(s) {
+    return origin((s && s.serverUrl) || (s && s.playlistUrl) || '');
+  }
+
+  /** m3u mode: explicit EPG URL, else <origin of playlist URL>/output/epg. */
+  function epgUrl(s) {
+    var explicit = String((s && s.epgUrl) || '').trim();
+    if (explicit) return explicit;
+    var pl = playlistUrl(s);
+    var o = origin(pl);
+    return o ? o + '/output/epg' : '';
   }
 
   function load() {
@@ -122,6 +163,8 @@
     defaults: defaults,
     normalize: normalize,
     isConfigured: isConfigured,
+    playlistUrl: playlistUrl,
+    epgUrl: epgUrl,
     load: load,
     save: save,
     clear: clear,

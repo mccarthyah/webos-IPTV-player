@@ -983,9 +983,12 @@
     this.app = app;
     var s = app.state.settings;
     this.state = {
+      playlistSource: s.playlistSource || 'api',
       serverUrl: s.serverUrl,
       username: s.username,
       password: s.password,
+      playlistUrl: s.playlistUrl || '',
+      epgUrl: s.epgUrl || '',
       epgSource: s.epgSource,
       epgProfile: s.epgProfile,
       gridDays: s.gridDays,
@@ -1000,8 +1003,16 @@
   }
 
   SettingsScreen.prototype._visibleRows = function () {
-    var rows = ['serverUrl', 'username', 'password', 'epgSource'];
-    if (this.state.epgSource === 'xmltv') rows.push('epgProfile');
+    var source = this.state.playlistSource || 'api';
+    var rows = ['playlistSource'];
+    if (source === 'api') {
+      rows.push('serverUrl', 'username', 'password', 'epgSource');
+      if (this.state.epgSource === 'xmltv') rows.push('epgProfile');
+    } else if (source === 'xtreme') {
+      rows.push('serverUrl', 'username', 'password');
+    } else if (source === 'm3u') {
+      rows.push('playlistUrl', 'epgUrl');
+    }
     rows.push('gridDays', 'refreshSeconds');
     return rows;
   };
@@ -1105,17 +1116,32 @@
       });
     }
 
-    inputRow('serverUrl', 'Server URL', 'http://192.168.1.10:9191', false, 'url');
-    inputRow('username', 'Username', 'username', false, 'text');
-    inputRow('password', 'Password', '••••••••', true, 'text');
+    segmentedRow('playlistSource', 'Playlist source', [
+      { value: 'api', label: 'Dispatcharr API' },
+      { value: 'xtreme', label: 'XTREME Codes' },
+      { value: 'm3u', label: 'M3U playlist' }
+    ], this.state.playlistSource);
 
-    segmentedRow('epgSource', 'EPG source', [
-      { value: 'api', label: 'API (recommended)' },
-      { value: 'xmltv', label: 'XMLTV profile' }
-    ], this.state.epgSource);
+    if (this.state.playlistSource === 'api') {
+      inputRow('serverUrl', 'Server URL', 'http://192.168.1.10:9191', false, 'url');
+      inputRow('username', 'Username', 'username', false, 'text');
+      inputRow('password', 'Password', '••••••••', true, 'text');
 
-    if (this.state.epgSource === 'xmltv') {
-      inputRow('epgProfile', 'XMLTV profile', 'channel profile name', false, 'text');
+      segmentedRow('epgSource', 'EPG source', [
+        { value: 'api', label: 'API (recommended)' },
+        { value: 'xmltv', label: 'XMLTV profile' }
+      ], this.state.epgSource);
+
+      if (this.state.epgSource === 'xmltv') {
+        inputRow('epgProfile', 'XMLTV profile', 'channel profile name', false, 'text');
+      }
+    } else if (this.state.playlistSource === 'xtreme') {
+      inputRow('serverUrl', 'Server URL', 'http://192.168.1.10:9191', false, 'url');
+      inputRow('username', 'Username', 'XC username (Users table)', false, 'text');
+      inputRow('password', 'Password', 'XC password', true, 'text');
+    } else {
+      inputRow('playlistUrl', 'Playlist URL', 'http://192.168.1.10:9191/output/m3u', false, 'url');
+      inputRow('epgUrl', 'XMLTV EPG URL (optional)', 'auto-derived from the playlist URL', false, 'url');
     }
 
     segmentedRow('gridDays', 'Guide window', [
@@ -1153,10 +1179,21 @@
     actions.appendChild(btnCancel);
     card.appendChild(actions);
 
-    var help = el('div', 'settings-help',
-      'The TV must reach the Dispatcharr server over your LAN. For live playback, Dispatcharr\'s network access setting for "STREAMS" must allow this TV\'s address range. ' +
-      'EPG data is pulled with your credentials (JWT). The XMLTV fallback uses a public channel profile and does not send your credentials. ' +
-      'Credentials are stored locally in this app only.');
+    var helpText;
+    if (this.state.playlistSource === 'xtreme') {
+      helpText = 'XTREME Codes mode: channels and the EPG come from this server\'s Xtream-style endpoints ' +
+        '(player_api.php + xmltv.php). Credentials are the XC username/password from the Dispatcharr Users table. ' +
+        'The TV must reach the server over your LAN; XC access is typically allowed by the network access setting for "XC API".';
+    } else if (this.state.playlistSource === 'm3u') {
+      helpText = 'M3U mode: channels come from the playlist URL itself — stream URLs are used as written. ' +
+        'EPG comes from the playlist\'s advertised x-tvg-url, your EPG URL override, or <server>/output/epg. ' +
+        'No credentials are stored beyond the URLs above.';
+    } else {
+      helpText = 'The TV must reach the Dispatcharr server over your LAN. For live playback, Dispatcharr\'s network access setting for "STREAMS" must allow this TV\'s address range. ' +
+        'EPG data is pulled with your credentials (JWT). The XMLTV fallback uses a public channel profile and does not send your credentials. ' +
+        'Credentials are stored locally in this app only.';
+    }
+    var help = el('div', 'settings-help', helpText);
     wrap.appendChild(help);
 
     this._statusEl = status;
@@ -1176,6 +1213,8 @@
       case 'serverUrl': return this.state.serverUrl;
       case 'username': return this.state.username;
       case 'password': return this.state.password;
+      case 'playlistUrl': return this.state.playlistUrl;
+      case 'epgUrl': return this.state.epgUrl;
       case 'epgProfile': return this.state.epgProfile;
       default: return '';
     }
@@ -1183,9 +1222,12 @@
 
   SettingsScreen.prototype._draftSettings = function () {
     return {
+      playlistSource: this.state.playlistSource || 'api',
       serverUrl: this.state.serverUrl,
       username: this.state.username,
       password: this.state.password,
+      playlistUrl: this.state.playlistUrl,
+      epgUrl: this.state.epgUrl,
       epgSource: this.state.epgSource,
       epgProfile: this.state.epgProfile,
       gridPrevHours: this.app.state.settings.gridPrevHours,
@@ -1207,9 +1249,22 @@
     this.state.status = 'Testing connection…';
     this._updateStatus();
     var draft = this._draftSettings();
-    var client = new DispatcharrClient(draft, app.settingsModule);
+    var source = draft.playlistSource || 'api';
+    var client = (this.app.createClient ? this.app.createClient(draft, app.settingsModule) : new DispatcharrClient(draft, app.settingsModule));
     var test;
-    if (draft.epgSource === 'xmltv') {
+    if (source === 'm3u') {
+      test = function () {
+        return client.listChannels().then(function (channels) {
+          return { mode: 'M3U playlist', count: channels.length };
+        });
+      };
+    } else if (source === 'xtreme') {
+      test = function () {
+        return client.ensureToken().then(function () { return client.listChannels(); }).then(function (channels) {
+          return { mode: 'XTREME Codes', count: channels.length };
+        });
+      };
+    } else if (draft.epgSource === 'xmltv') {
       // XMLTV fallback needs no JWT — fetch the profile (and report channel count from it)
       test = function () {
         var profile = (draft.epgProfile || '').trim();
@@ -1226,11 +1281,12 @@
         });
       };
     }
+    // fall through to the shared success path
     Promise.resolve()
       .then(test)
       .then(function (result) {
         self.state.statusKind = 'ok';
-        var detail = result.mode === 'API' ? (result.count + ' channels') : ('EPG loaded (' + result.count + ' programmes)');
+        var detail = (result.mode === 'API' || result.mode === 'XTREME Codes' || result.mode === 'M3U playlist') ? (result.count + ' channels') : ('EPG loaded (' + result.count + ' programmes)');
         self.state.status = 'Connected — ' + result.mode + ', ' + detail + '.';
         self._updateStatus();
       })
@@ -1243,21 +1299,37 @@
 
   SettingsScreen.prototype._saveAndClose = function (app) {
     var draft = this._draftSettings();
-    if (!draft.serverUrl || !/^https?:\/\//i.test(draft.serverUrl)) {
-      this.state.statusKind = 'err';
-      this.state.status = 'Enter a valid server URL (e.g. http://192.168.1.10:9191).';
-      this._updateStatus();
-      return;
+    var source = draft.playlistSource || 'api';
+    var errMsg = null;
+    if (source === 'm3u') {
+      if (!String(draft.playlistUrl || '').trim() || !/^https?:\/\//i.test(String(draft.playlistUrl || '').trim())) {
+        errMsg = 'Enter a valid playlist URL (e.g. http://192.168.1.10:9191/output/m3u).';
+      }
+    } else if (source === 'xtreme') {
+      if (!draft.serverUrl || !/^https?:\/\//i.test(draft.serverUrl)) {
+        errMsg = 'Enter a valid server URL (e.g. http://192.168.1.10:9191).';
+      } else if (!String(draft.username || '').trim()) {
+        errMsg = 'Enter the XTREME username and password.';
+      } else if (!String(draft.password || '')) {
+        errMsg = 'Enter the XTREME username and password.';
+      }
+    } else {
+      if (!draft.serverUrl || !/^https?:\/\//i.test(draft.serverUrl)) {
+        errMsg = 'Enter a valid server URL (e.g. http://192.168.1.10:9191).';
+      }
+      if (!errMsg && !/^\s*\S+\s*$/.test(draft.username)) {
+        errMsg = 'Enter the Dispatcharr username and password.';
+      }
     }
-    if (!/^\s*\S+\s*$/.test(draft.username)) {
+    if (errMsg) {
       this.state.statusKind = 'err';
-      this.state.status = 'Enter the Dispatcharr username and password.';
+      this.state.status = errMsg;
       this._updateStatus();
       return;
     }
     var saved = app.settingsModule.save(draft);
     app.state.settings = saved;
-    app.client = new DispatcharrClient(saved, app.settingsModule);
+    app.client = app.createClient ? app.createClient(saved, app.settingsModule) : new DispatcharrClient(saved, app.settingsModule);
     app.settingsModule.clearToken();
     this.state.statusKind = 'ok';
     this.state.status = 'Saved. Reloading…';
@@ -1307,7 +1379,7 @@
       var row2 = rows[this.state.focusIndex];
       if (!row2) return false;
       var field = row2.getAttribute('data-field');
-      if (field === 'epgSource' || field === 'gridDays' || field === 'refreshSeconds') {
+      if (field === 'playlistSource' || field === 'epgSource' || field === 'gridDays' || field === 'refreshSeconds') {
         var buttons = qsa(row2, 'button');
         if (buttons.length) { buttons[0].click(); return true; }
       }
@@ -1344,8 +1416,10 @@
   }
 
   function channelGroupName(app, channel) {
-    if (!channel || channel.channel_group_id == null) return null;
-    return app.state.groups[channel.channel_group_id] || null;
+    if (!channel) return null;
+    if (channel.groupName) return channel.groupName;
+    if (channel.channel_group_id == null) return null;
+    return app.state.groups[String(channel.channel_group_id)] || null;
   }
 
   function channelLogoNode(app, channel, className) {
@@ -1355,7 +1429,8 @@
     var logoId = channel.effective_logo_id != null ? channel.effective_logo_id : channel.logo_id;
     var logo = logoId != null ? app.state.logos[logoId] : null;
     var src = null;
-    if (logo && logo.cache_url) src = logo.cache_url;
+    if (channel.logoUrl) src = channel.logoUrl;
+    else if (logo && logo.cache_url) src = logo.cache_url;
     else if (logoId != null && app.client) src = app.client.logoUrlFor(logoId);
     if (src) {
       var handled = false;

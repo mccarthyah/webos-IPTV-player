@@ -195,6 +195,117 @@ check('settings isConfigured', function () {
   assert.ok(!settings.isConfigured({ serverUrl: 'not-a-url', username: 'u' }));
 });
 
+/* ---------- playlist parser ---------- */
+
+var playlist = require('../js/playlist.js');
+
+check('playlist: parses EXTINF with attributes', function () {
+  var text = [
+    '#EXTM3U x-tvg-url="http://10.10.10.81:9191/output/epg" url-tvg="http://10.10.10.81:9191/output/epg"',
+    '#EXTINF:-1 tvg-id="espn.uk" tvg-name="ESPN UK" tvg-logo="http://img.local/espn.png" group-title="Sports",ESPN UK HD',
+    'http://10.10.10.81:9191/proxy/ts/stream/uuid-espn',
+    '#EXTINF:-1 tvg-id="bbc.news" group-title="News",BBC News',
+    'http://10.10.10.81:9191/proxy/ts/stream/uuid-bbc',
+    ''
+  ].join('\n');
+  var out = playlist.parsePlaylist(text, 'http://10.10.10.81:9191/output/m3u');
+  equal(out.channels.length, 2);
+  equal(out.channels[0].name, 'ESPN UK HD');
+  equal(out.channels[0].tvgId, 'espn.uk');
+  equal(out.channels[0].logo, 'http://img.local/espn.png');
+  equal(out.channels[0].url, 'http://10.10.10.81:9191/proxy/ts/stream/uuid-espn');
+  equal(out.channels[1].name, 'BBC News');
+  equal(out.epgUrl, 'http://10.10.10.81:9191/output/epg', 'x-tvg-url extracted');
+});
+
+check('playlist: group-title attribute wins, EXTGRP inherits', function () {
+  var text = [
+    '#EXTM3U',
+    '#EXTGRP:Sports',
+    '#EXTINF:-1 tvg-id="a",Channel A',
+    'http://h/proxy/a.ts',
+    '#EXTINF:-1 group-title="Sports Mix" tvg-id="b",Channel B',
+    'http://h/proxy/b.ts'
+  ].join('\n');
+  var out = playlist.parsePlaylist(text, 'http://h/output/m3u');
+  equal(out.channels[0].groupTitle, 'Sports');
+  equal(out.channels[1].groupTitle, 'Sports Mix');
+});
+
+check('playlist: display name may contain commas', function () {
+  var text = ['#EXTM3U', '#EXTINF:-1 tvg-id="x",Monty Python, The Movie', 'http://h/x.ts'].join('\n');
+  var out = playlist.parsePlaylist(text, 'http://h/output/m3u');
+  equal(out.channels[0].name, 'Monty Python, The Movie');
+});
+
+check('playlist: resolves relative stream URLs against the playlist URL', function () {
+  var text = ['#EXTM3U', '#EXTINF:-1,Test', '/proxy/ts/stream/uuid-1'].join('\n');
+  var out = playlist.parsePlaylist(text, 'http://10.10.10.81:9191/output/m3u');
+  equal(out.channels[0].url, 'http://10.10.10.81:9191/proxy/ts/stream/uuid-1');
+});
+
+check('playlist: gives up without EXTINF (still yields the URL)', function () {
+  var out = playlist.parsePlaylist('http://h/proxy/ts/stream/uuid-x', 'http://h/output/m3u');
+  equal(out.channels.length, 1);
+  equal(out.channels[0].url, 'http://h/proxy/ts/stream/uuid-x');
+});
+
+/* ---------- xtream client ---------- */
+
+var xtream = require('../js/xtream.js');
+
+check('xtream: builds player_api URLs', function () {
+  var url = xtream.buildUrl('http://h:9191/', '/player_api.php', { username: 'u', password: 'p', action: 'get_live_streams' });
+  equal(url, 'http://h:9191/player_api.php?username=u&password=p&action=get_live_streams');
+});
+
+check('xtream: builds stream URLs and encodes credentials', function () {
+  var url = xtream.buildStreamUrl('http://h:9191/', 'us er', 'p@ss/w', 4242);
+  equal(url, 'http://h:9191/live/us%20er/p%40ss%2Fw/4242.ts');
+});
+
+check('xtream: normalizes stream objects', function () {
+  var c = xtream.normalizeStream({ stream_id: 9, num: 7, name: 'BBC', stream_icon: 'http://img/bbc.png', epg_channel_id: 'tvg.bbc', category_id: 3 });
+  equal(c.id, 9);
+  equal(c.effective_channel_number, 7);
+  equal(c.effective_tvg_id, 'tvg.bbc');
+  equal(c.logoUrl, 'http://img/bbc.png');
+  equal(c.channel_group_id, '3');
+});
+
+check('xtream: normalizes categories', function () {
+  var g = xtream.normalizeCategory({ category_id: 12, category_name: 'Sports' });
+  equal(g, { id: '12', name: 'Sports' });
+  equal(xtream.normalizeCategory({}), null);
+});
+
+/* ---------- settings: new playlist sources ---------- */
+
+check('settings: playlistSource normalization + per-source isConfigured', function () {
+  equal(settings.normalize({ playlistSource: 'bogus' }).playlistSource, 'api');
+  assert.ok(!settings.isConfigured({ playlistSource: 'xtreme', serverUrl: 'http://h:9191', username: 'u', password: '' }));
+  assert.ok(settings.isConfigured({ playlistSource: 'xtreme', serverUrl: 'http://h:9191', username: 'u', password: 'p' }));
+  assert.ok(!settings.isConfigured({ playlistSource: 'm3u', playlistUrl: '', serverUrl: '' }));
+  assert.ok(settings.isConfigured({ playlistSource: 'm3u', playlistUrl: 'http://h:9191/output/m3u' }));
+  assert.ok(settings.isConfigured({ playlistSource: 'm3u', serverUrl: 'http://h:9191' }), 'derived playlist URL counts as configured');
+});
+
+check('settings: m3u URL derivation helpers', function () {
+  equal(settings.playlistUrl({ playlistSource: 'm3u', serverUrl: 'http://h:9191/' }), 'http://h:9191/output/m3u');
+  equal(settings.epgUrl({ playlistSource: 'm3u', serverUrl: 'http://h:9191' }), 'http://h:9191/output/epg');
+  var explicit = settings.epgUrl({ playlistSource: 'm3u', serverUrl: 'http://h:9191', epgUrl: 'http://other/output/epg' });
+  equal(explicit, 'http://other/output/epg');
+  equal(settings.playlistUrl({ playlistSource: 'm3u', playlistUrl: 'http://x/output/m3u?type=m3u_plus', serverUrl: 'http://h:9191' }), 'http://x/output/m3u?type=m3u_plus');
+});
+
+check('settings: save/load roundtrip keeps playlist fields', function () {
+  var saved = settings.save({ playlistSource: 'm3u', playlistUrl: 'http://h:9191/output/m3u', epgUrl: '', serverUrl: '' });
+  var loaded = settings.load();
+  equal(loaded.playlistSource, 'm3u');
+  equal(loaded.playlistUrl, 'http://h:9191/output/m3u');
+  settings.clear();
+});
+
 /* ---------- summary ---------- */
 
 console.log('');

@@ -3,8 +3,8 @@
     "jsdom": "^31.2.0"
   },
   "name": "webos-iptv-player",
-  "version": "1.1.0",
-  "description": "WebOS TV IPTV player that pulls channels and EPG data from a local Dispatcharr server.",
+  "version": "1.2.0",
+  "description": "WebOS TV IPTV player: channels and EPG from Dispatcharr, Xtream Codes, or an M3U playlist.",
   "private": true,
   "license": "MIT",
   "scripts": {

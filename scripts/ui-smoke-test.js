@@ -73,12 +73,71 @@ function handler(ctx, res) {
     res.setHeader('Content-Type', 'application/json');
     return res.end(JSON.stringify(GRID));
   }
-  if (p.startsWith('/output/epg/')) {
+  if (p.startsWith('/output/epg/') || p === '/output/epg') {
     res.statusCode = 200;
     res.setHeader('Content-Type', 'application/xml');
-    return res.end('<?xml version="1.0"?><tv></tv>');
+    return res.end(xmlTvFor(base0, ctx.serverPort));
+  }
+  if (p === '/player_api.php') {
+    if (ctx.query.get('password') !== 'secret') {
+      res.statusCode = 401; res.setHeader('Content-Type', 'application/json');
+      return res.end(JSON.stringify({ detail: 'Unable to log in.' }));
+    }
+    var action = ctx.query.get('action');
+    res.statusCode = 200; res.setHeader('Content-Type', 'application/json');
+    if (action === 'get_live_categories') return res.end(JSON.stringify(xtreamCategories()));
+    return res.end(JSON.stringify(XTREAM_STREAMS));
+  }
+  if (p === '/xmltv.php') {
+    res.statusCode = 200; res.setHeader('Content-Type', 'application/xml');
+    return res.end(xmlTvFor(base0, ctx.serverPort));
+  }
+  if (p === '/output/m3u' || p === '/output/m3u/') {
+    res.statusCode = 200;
+    res.setHeader('Content-Type', 'text/plain');
+    return res.end(playlistFor(base0, ctx.serverPort));
   }
   res.statusCode = 404; res.end('{}');
+}
+
+var base0 = 'http://127.0.0.1';
+
+function playlistFor(base, port) {
+  var b = base + ':' + port;
+  return [
+    '#EXTM3U x-tvg-url="' + b + '/output/epg" url-tvg="' + b + '/output/epg"',
+    '#EXTINF:-1 tvg-id="espn.uk" tvg-name="ESPN UK" tvg-logo="' + b + '/logos/espn.png" group-title="Sports",ESPN UK HD',
+    b + '/live/espn.ts',
+    '#EXTINF:-1 tvg-id="bbc.news" tvg-name="BBC News" tvg-logo="' + b + '/logos/bbc.png" group-title="News",BBC News HD',
+    b + '/live/bbc.ts',
+    ''
+  ].join('\n');
+}
+
+function xmlTimestamp(ms) {
+  var d = new Date(ms);
+  var p = function (n) { return String(n).padStart(2, '0'); };
+  return d.getUTCFullYear() + p(d.getUTCMonth() + 1) + p(d.getUTCDate()) + p(d.getUTCHours()) + p(d.getUTCMinutes()) + p(d.getUTCSeconds()) + ' +0000';
+}
+
+function xmlTvFor(base, port) {
+  var now = Date.now();
+  return '<?xml version="1.0"?><tv>' +
+    '<channel id="espn.uk"><display-name>ESPN UK</display-name></channel>' +
+    '<channel id="bbc.news"><display-name>BBC News</display-name></channel>' +
+    '<programme start="' + xmlTimestamp(now - 20 * 60000) + '" stop="' + xmlTimestamp(now + 40 * 60000) + '" channel="espn.uk"><title>Sports Arena</title></programme>' +
+    '<programme start="' + xmlTimestamp(now + 40 * 60000) + '" stop="' + xmlTimestamp(now + 100 * 60000) + '" channel="espn.uk"><title>Sports Final</title></programme>' +
+    '<programme start="' + xmlTimestamp(now - 5 * 60000) + '" stop="' + xmlTimestamp(now + 55 * 60000) + '" channel="bbc.news"><title>News Today</title></programme>' +
+    '</tv>';
+}
+
+var XTREAM_STREAMS = [
+  { stream_id: 7, num: 101, name: 'ESPN UK', stream_icon: '', epg_channel_id: 'espn.uk', category_id: 1, tv_archive: 0 },
+  { stream_id: 8, num: 102, name: 'BBC News', stream_icon: '', epg_channel_id: 'bbc.news', category_id: 2, tv_archive: 0 }
+];
+
+function xtreamCategories() {
+  return [{ category_id: 1, category_name: 'Sports' }, { category_id: 2, category_name: 'News' }];
 }
 
 function makeServer() {
@@ -160,7 +219,7 @@ async function bootApp(dbUrl) {
     });
   };
 
-  var srcs = ['js/util.js', 'js/epg.js', 'js/settings.js', 'js/xmltv.js', 'js/api.js', 'js/screens.js', 'js/app.js'];
+  var srcs = ['js/util.js', 'js/epg.js', 'js/settings.js', 'js/xmltv.js', 'js/playlist.js', 'js/xtream.js', 'js/m3u.js', 'js/api.js', 'js/screens.js', 'js/app.js'];
   for (var i = 0; i < srcs.length; i++) {
     var srcTxt = fs.readFileSync(path.join(process.cwd(), srcs[i]), 'utf8');
     window.eval(srcTxt);
@@ -193,6 +252,8 @@ async function main() {
   var base = 'http://127.0.0.1:' + server.address().port;
 
   await runHappyPath(base);
+  await runM3uPath(base);
+  await runXtremePath(base);
   await runErrorPath(base);
 
   server.close();
@@ -303,6 +364,123 @@ async function runErrorPath(base) {
   console.log('  ok   error screen shown: ' + text.split('\n')[0].slice(0, 90));
 
   window.close();
+  } catch (e) {
+    if (app && app.window) app.window.close();
+    throw e;
+  }
+}
+
+async function runM3uPath(base) {
+  console.log('  — m3u playlist path (settings -> channels -> guide -> player) —');
+  var app;
+  try {
+    app = await bootApp(base);
+    var window = app.window;
+    var document = window.document;
+
+    await sleep(300);
+
+    // switch the playlist source to M3U
+    var seg = Array.prototype.slice.call(document.querySelectorAll('#screen .field-row [data-value]')).find(function (b) {
+      return b.getAttribute('data-value') === 'm3u';
+    });
+    assert.ok(seg, 'M3U segmented option exists');
+    seg.click();
+    await sleep(200);
+
+    var inputs = Array.prototype.slice.call(document.querySelectorAll('#screen .field-input'));
+    var urlInput = inputs.find(function (inp) { return /output\/m3u/i.test(inp.placeholder || ''); });
+    assert.ok(urlInput, 'playlist URL input renders in M3U mode');
+    typeInto(window, urlInput, base + '/output/m3u');
+
+    clickSaved(window);
+    await sleep(700);
+
+    var cards = Array.prototype.slice.call(document.querySelectorAll('#screen .channel-card'));
+    assert.strictEqual(cards.length, 2, 'channels grid renders 2 channels, got ' + cards.length);
+    console.log('  ok   settings save -> channels grid (' + cards.length + ')');
+
+    var guideBtn = Array.prototype.slice.call(document.querySelectorAll('#screen .app-header button')).find(function (b) {
+      return /guide/i.test(b.textContent);
+    });
+    assert.ok(guideBtn, 'guide button exists');
+    guideBtn.click();
+    await sleep(500);
+
+    var rows = Array.prototype.slice.call(document.querySelectorAll('#screen .guide-row'));
+    assert.strictEqual(rows.length, 2, 'guide rows render, got ' + rows.length);
+    console.log('  ok   guide renders rows (' + rows.length + ')');
+
+    // Enter on the focused channel -> player screen
+    document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await sleep(500);
+
+    var video = document.querySelector('#screen .player-video');
+    assert.ok(video, 'player screen renders the video element');
+    var src = video.getAttribute('src');
+    assert.ok(src && src.indexOf('/live/espn.ts') >= 0, 'video src points at the playlist stream URL, got: ' + src);
+    console.log('  ok   player streams ' + src);
+
+    window.close();
+  } catch (e) {
+    if (app && app.window) app.window.close();
+    throw e;
+  }
+}
+
+async function runXtremePath(base) {
+  console.log('  — xtreme codes path —');
+  var app;
+  try {
+    app = await bootApp(base);
+    var window = app.window;
+    var document = window.document;
+
+    await sleep(300);
+
+    var seg = Array.prototype.slice.call(document.querySelectorAll('#screen .field-row [data-value]')).find(function (b) {
+      return b.getAttribute('data-value') === 'xtreme';
+    });
+    assert.ok(seg, 'XTREME segmented option exists');
+    seg.click();
+    await sleep(200);
+
+    var inputs = Array.prototype.slice.call(document.querySelectorAll('#screen .field-input'));
+    var urlInput = inputs[0];
+    var userInput = inputs[1];
+    var passInput = inputs[2];
+    typeInto(window, urlInput, base);
+    typeInto(window, userInput, 'stream');
+    typeInto(window, passInput, 'secret');
+
+    clickSaved(window);
+    await sleep(700);
+
+    var cards = Array.prototype.slice.call(document.querySelectorAll('#screen .channel-card'));
+    assert.strictEqual(cards.length, 2, 'channels grid renders 2 channels, got ' + cards.length);
+    console.log('  ok   settings save -> channels grid (' + cards.length + ')');
+
+    var guideBtn = Array.prototype.slice.call(document.querySelectorAll('#screen .app-header button')).find(function (b) {
+      return /guide/i.test(b.textContent);
+    });
+    assert.ok(guideBtn, 'guide button exists');
+    guideBtn.click();
+    await sleep(500);
+
+    var rows = Array.prototype.slice.call(document.querySelectorAll('#screen .guide-row'));
+    assert.strictEqual(rows.length, 2, 'guide rows render, got ' + rows.length);
+    console.log('  ok   guide renders rows (' + rows.length + ')');
+
+    document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await sleep(500);
+
+    var video = document.querySelector('#screen .player-video');
+    assert.ok(video, 'player screen renders the video element');
+    var src = video.getAttribute('src');
+    assert.ok(src && src.indexOf('/live/stream/secret/7.ts') >= 0, 'video src points at the XC live URL, got: ' + src);
+    console.log('  ok   player streams ' + src);
+
+    window.close();
   } catch (e) {
     if (app && app.window) app.window.close();
     throw e;

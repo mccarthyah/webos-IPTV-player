@@ -1,24 +1,30 @@
 # webos-IPTV-player
 
-A webOS (LG webOS TV) IPTV player that connects to your local **Dispatcharr** server,
-lists your channels, streams them, and pulls the EPG (guide / now-playing) data
-Dispatcharr already has.
+A webOS (LG webOS TV) IPTV player that connects to your local IPTV server,
+lists your channels, streams them, and pulls the EPG (guide / now-playing) data —
+three playlist sources are supported, selectable in Settings:
+
+- **Dispatcharr API** (default) — JWT-authenticated channel list, `/api/epg/grid/` EPG
+  with an XMLTV profile fallback (`/output/epg/<profile>`)
+- **XTREME Codes** — XC login (username + password on your Dispatcharr server): channels
+  and the EPG come from `player_api.php` + `xmltv.php`, played from `/live/<user>/<pass>/<id>.ts`
+- **M3U playlist** — channels parsed from an M3U playlist URL (e.g. `/output/m3u`),
+  EPG from the playlist's advertised XMLTV URL (or an explicit one)
 
 - **Channel browser** — grid of channels with logos, numbers, groups, and live now-playing info
 - **Full EPG guide** — timeline with now/next program rows, hour ticks, and a now-line per channel
-- **Playback** — `<video>` over the Dispatcharr proxy stream (MPEG-TS) with on-screen
+- **Playback** — `<video>` over the stream proxy (MPEG-TS) with on-screen
   play/pause controls (Space on the remote or the button), plus a live now/up-next bar
 - **Manual refresh** — header button (or `R`) refreshes channels + EPG in place, no navigation
 - **EPG failure banner** — if EPG data fails to load, a visible banner appears on the
   channels/guide screens (streams and channel data keep working)
-- **Settings screen** — runtime base URL + credentials + EPG source, stored locally;
-  Test connection checks JWT (API mode) or the XMLTV profile (XMLTV mode)
-- **EPG source** — `/api/epg/grid/` (authenticated, default) or the XMLTV profile fallback
-  (`/output/epg/<profile>`, no auth), selectable in settings
+- **Settings screen** — runtime source selection + credentials/URLs stored locally;
+  Test connection checks each mode end to end
 
 ## How it works
 
 ```
+Dispatcharr API (default):
 channels ───► GET /api/channels/channels/          (Bearer token)
 groups   ───► GET /api/channels/groups/            (Bearer token)
 logos    ───► GET /api/channels/logos/?ids=...      (Bearer token)
@@ -26,10 +32,23 @@ EPG      ───► GET /api/epg/grid/                    (Bearer token)   ┐
           ───► GET /output/epg/<profile>           (no auth)        ┘ XMLTV fallback
 playback ───► GET /proxy/ts/stream/<uuid>          (direct <video src>)
 auth     ───► POST /api/accounts/token/            (JWT + refresh)
+
+XTREME Codes:
+channels ───► GET /player_api.php?action=get_live_streams
+categories ─► GET /player_api.php?action=get_live_categories
+EPG      ───► GET /xmltv.php?username=&password=
+playback ───► GET /live/<username>/<password>/<stream_id>.ts
+
+M3U playlist:
+channels ───► GET <playlistUrl>                    (plain M3U, no auth)
+EPG      ───► GET <epgUrl>                          (XMLTV — advertised x-tvg-url, explicit override, or <origin>/output/epg)
+playback ───► video src = the stream URL written in the playlist
 ```
 
-Credentials (base URL, username, password) are entered in the app on the settings screen
-and stored in `localStorage`. They are **never** hardcoded in the source or the build.
+**Playlist source, credentials and URLs are entered in the app on the settings screen
+and stored in `localStorage` (`webos-iptv.settings.v1`). The JWT (Dispatcharr API mode
+only) is stored separately (`webos-iptv.token.v1`) and never committed. They are
+**never** hardcoded in the source or the build.
 
 ## Development
 
@@ -71,7 +90,7 @@ main/icon files exist, no ACG requested) and produces an **ar-archive** IPK —
 creates and the format the webOS 5.x installer requires. It packs app files at
 `/usr/palm/applications/<app-id>/...` with real timestamps (epoch-zero mtimes make the
 on-device pkgverifier reject the package with "-5: ipk verified failed"). The output lands
-in `dist/`, e.g. `dist/com.local.webos-iptv-player_1.1.0_all.ipk`.
+in `dist/`, e.g. `dist/com.local.webos-iptv-player_1.2.0_all.ipk`.
 
 Prefer LG's official toolchain when it's available:
 
@@ -94,7 +113,7 @@ scripts/install-tv.sh <ipk> <tv-ip> [tv-user]
 
 ```bash
 # this project's app:
-scripts/install-tv.sh dist/com.local.webos-iptv-player_1.1.0_all.ipk 192.168.1.42
+scripts/install-tv.sh dist/com.local.webos-iptv-player_1.2.0_all.ipk 192.168.1.42
 
 # any other IPK downloaded from a repo / release page:
 scripts/install-tv.sh ~/Downloads/some-app_1.2.0_all.ipk 192.168.1.42
@@ -108,25 +127,37 @@ Notes:
 ### Option B — ares CLI (Developer Mode TVs)
 
 ```bash
-ares-install --device "<your-tv-name>" dist/com.local.webos-iptv-player_1.1.0_all.ipk
+ares-install --device "<your-tv-name>" dist/com.local.webos-iptv-player_1.2.0_all.ipk
 ```
 
 ### Manual command (what the script runs)
 
 ```bash
-scp -O dist/com.local.webos-iptv-player_1.1.0_all.ipk root@<tv-ip>:/home/root/app.ipk
+scp -O dist/com.local.webos-iptv-player_1.2.0_all.ipk root@<tv-ip>:/home/root/app.ipk
 ssh root@<tv-ip> "luna-send-pub -i -f   luna://com.webos.appInstallService/dev/install   '{\"id\":\"com.local.webos-iptv-player\",\"ipkUrl\":\"/home/root/app.ipk\",\"subscribe\":true}'"
 ```
 
 2. On the TV: launch **IPTV Player** from the home screen.
 
 3. Open **Settings** and enter:
-   - **Server URL** — your Dispatcharr server's LAN address, e.g. `http://192.168.1.10:8080`
-     (must be reachable from the TV on the same network)
-   - **Username** / **Password** — the Dispatcharr account to use
-   - **EPG source** — API (default) or XMLTV profile fallback
-   - **XMLTV profile** — required only when using the XMLTV fallback
-     (e.g. `family`); the guide then loads `http://<server>/output/epg/<profile>`
+   - **Playlist source** — *Dispatcharr API* (default), *XTREME Codes*, or *M3U playlist*
+   - **Dispatcharr API source**:
+     - **Server URL** — your server's LAN address, e.g. `http://192.168.1.10:8080`
+       (must be reachable from the TV on the same network)
+     - **Username** / **Password** — the Dispatcharr account (JWT credentials)
+     - **EPG source** — API (default) or XMLTV profile fallback
+     - **XMLTV profile** — required only when using the XMLTV fallback
+       (e.g. `family`); the guide then loads `http://<server>/output/epg/<profile>`
+   - **XTREME Codes source**:
+     - **Server URL** — `http://192.168.1.10:9191`
+     - **Username** / **Password** — the XC username and XC password from the Dispatcharr
+       Users table (per-user usernames/passwords, e.g. `stream`/`stream`)
+     - Channels come from `player_api.php`, the guide from `xmltv.php`, played from
+       `/live/<user>/<pass>/<stream-id>.ts` (TS by default)
+   - **M3U playlist source**:
+     - **Playlist URL** — e.g. `http://192.168.1.10:9191/output/m3u` (or any M3U)
+     - **XMLTV EPG URL** — optional override; otherwise the guide uses the playlist's
+       advertised `x-tvg-url`, then the playlist origin + `/output/epg`
 
 4. Save. The channel grid loads; press **Guide** for the EPG timeline, or open any channel
    to play it.

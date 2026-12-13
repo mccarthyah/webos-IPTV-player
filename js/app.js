@@ -9,6 +9,13 @@
   var Epg = root.WebosIptvEpg;
   var Screens = root.WebosIptvScreens;
 
+  function createClient(settings, store) {
+    var source = (settings && settings.playlistSource) || 'api';
+    if (source === 'xtreme' && root.XtremeClient) return new root.XtremeClient(settings, store);
+    if (source === 'm3u' && root.M3uClient) return new root.M3uClient(settings, store);
+    return new root.DispatcharrClient(settings, store);
+  }
+
   var app = {
     rootEl: null,
     state: {
@@ -36,6 +43,7 @@
   };
 
   app.settingsModule = Settings;
+  app.createClient = createClient;
 
   function setNow() { app.state.nowMs = Date.now(); }
 
@@ -61,7 +69,8 @@
     var start = app.state.nowMs - (settings.gridPrevHours * 3600000);
     var end = app.state.nowMs + (settings.gridDays * 86400000);
 
-    app.client = new DispatcharrClient(settings, Settings);
+    var source = (settings && settings.playlistSource) || 'api';
+    app.client = createClient(settings, Settings);
 
     // validate the connection up front
     await app.client.ensureToken();
@@ -73,13 +82,13 @@
     try { groupsRaw = await app.client.listGroups(); } catch (e) { groupsRaw = []; }
     var groups = {};
     (groupsRaw || []).forEach(function (g) {
-      if (g && g.id != null) groups[g.id] = g.name || ('Group ' + g.id);
+      if (g && g.id != null) groups[String(g.id)] = g.name || ('Group ' + g.id);
     });
 
     // EPG data: API grid (default) or XMLTV profile fallback
     var programs = [];
     app.state.epgError = null;
-    if (settings.epgSource === 'api') {
+    if (source === 'api' && settings.epgSource === 'api') {
       try {
         programs = await app.client.getGrid(start, end);
       } catch (e) {
@@ -89,7 +98,7 @@
       }
     } else {
       try {
-        var xml = await app.client.fetchXmlTv(settings.epgProfile, settings.gridDays);
+        var xml = await app.client.fetchXmlTv(source === 'api' ? settings.epgProfile : null, settings.gridDays);
         var parsed = root.WebosIptvXmlTv.parseXmlTv(xml);
         if (parsed.error) throw new Error(parsed.error);
         programs = parsed.programs;
@@ -100,18 +109,20 @@
     }
 
     // best-effort logos
-    var logoIds = Array.from(new Set(channelsResult
-      .filter(function (c) { return !Util.channelIsHidden(c); })
-      .map(function (c) { return c.effective_logo_id != null ? c.effective_logo_id : c.logo_id; })
-      .filter(function (id) { return id != null; })));
     var logos = {};
-    if (logoIds.length) {
-      try {
-        var logoList = await app.client.listLogos(logoIds);
-        (logoList || []).forEach(function (l) {
-          if (l && l.id != null) logos[l.id] = l;
-        });
-      } catch (e) { /* logos are best-effort */ }
+    if (source === 'api') {
+      var logoIds = Array.from(new Set(channelsResult
+        .filter(function (c) { return !Util.channelIsHidden(c); })
+        .map(function (c) { return c.effective_logo_id != null ? c.effective_logo_id : c.logo_id; })
+        .filter(function (id) { return id != null; })));
+      if (logoIds.length) {
+        try {
+          var logoList = await app.client.listLogos(logoIds);
+          (logoList || []).forEach(function (l) {
+            if (l && l.id != null) logos[l.id] = l;
+          });
+        } catch (e) { /* logos are best-effort */ }
+      }
     }
 
     // apply to state
@@ -171,7 +182,7 @@
 
   app.reloadAndRender = function () {
     app.history = [];
-    Screens.renderLoading(app, 'Connecting to Dispatcharr…');
+    Screens.renderLoading(app, 'Loading channels…');
     setTimeout(function () {
       loadData(true).then(function () {
         app.history = [];
