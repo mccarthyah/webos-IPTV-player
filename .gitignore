@@ -2,6 +2,6 @@ node_modules/
 *.log
 .DS_Store
 
-# Native variant development folder (living in this repo while the
-# native fork is built; the native app's git lives in native/.)
-native/
+# Native variant lives in native/ of this same repo; its own .gitignore
+# (native/.gitignore) excludes its node_modules/ and build/. The web app's
+# tracked dist/ are unaffected.
