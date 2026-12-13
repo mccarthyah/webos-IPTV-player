@@ -1,3 +1,7 @@
 node_modules/
 *.log
 .DS_Store
+
+# Native variant development folder (living in this repo while the
+# native fork is built; the native app's git lives in native/.)
+native/
